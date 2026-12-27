@@ -1,0 +1,58 @@
+cff-version: 1.2.0
+message: "If you use this tutorial, please cite it using the metadata below, together with the associated article."
+type: software
+title: "Statistical Modeling of ffERG Response Profiles: An R Tutorial"
+abstract: >-
+  Supplementary Material 2 for the article "Statistical Modeling of
+  Full-Field Electroretinography Response Profiles: A Practical Tutorial
+  for Experimental Eye Researchers". A four-part R tutorial covering data
+  setup, exploratory analysis, common statistical approaches (pointwise and
+  summary-based ANOVA, nonparametric tests, repeated-measures ANOVA and
+  linear mixed-effects models) and generalized additive models for
+  full-field electroretinography (ffERG) intensity-response profiles.
+authors:
+  - family-names: Kim
+    given-names: Sunmee
+    affiliation: "Department of Psychology, University of Manitoba, Winnipeg, MB, Canada"
+    email: sunmee.kim@umanitoba.ca
+    # orcid: "https://orcid.org/0000-0000-0000-0000"
+  - family-names: Suh
+    given-names: Miyoung
+    affiliation: "Department of Food and Human Nutritional Sciences, University of Manitoba, Winnipeg, MB, Canada"
+    # orcid: "https://orcid.org/0000-0000-0000-0000"
+version: 1.0.0
+date-released: "2026-12-27"
+license:
+  - MIT
+  - CC-BY-4.0
+repository-code: "https://github.com/QuantMM/fferg-statistical-tutorial"
+url: "https://quantmm.github.io/fferg-statistical-tutorial/"
+keywords:
+  - electroretinography
+  - ffERG
+  - intensity-response profiles
+  - repeated measures
+  - linear mixed-effects models
+  - generalized additive models
+  - R tutorial
+references:
+  - type: article
+    title: "Differential effect of a carotenoid-rich diet on retina function in non-diabetic and diabetic rats"
+    authors:
+      - family-names: McClinton
+        given-names: Kathleen J.
+      - family-names: Aliani
+        given-names: Michel
+      - family-names: Kuny
+        given-names: Sharee
+      - family-names: Sauvé
+        given-names: Yves
+      - family-names: Suh
+        given-names: Miyoung
+    journal: "Nutritional Neuroscience"
+    volume: 23
+    issue: 11
+    start: 838
+    end: 848
+    year: 2020
+    doi: "10.1080/1028415X.2018.1563664"
