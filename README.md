@@ -54,7 +54,7 @@ The worked examples use `ratid`, `light`, `awave`, `diet` and `disease`. The tut
 2. Install the required packages:
 
    ```r
-   install.packages(c("ggplot2", "ez", "lme4", "lmerTest", "mgcv"))
+   install.packages(c("ggplot2", "knitr", "ez", "lme4", "lmerTest", "mgcv"))
    ```
 
 3. Create a project folder, make a subfolder named `data` and save `11steps Scoptopic.csv` there.
