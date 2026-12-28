@@ -1,5 +1,7 @@
 # Statistical Modeling of ffERG Response Profiles: An R Tutorial
 
+[![DOI](https://zenodo.org/badge/github/1514340595.svg)](https://doi.org/10.5281/zenodo.25704104)
+
 This repository hosts **Supplementary Material 2** for the article
 
 > Kim, S., & Suh, M. *Statistical Modeling of Full-Field Electroretinography Response Profiles: A Practical Tutorial for Experimental Eye Researchers.* Manuscript submitted to *Experimental Eye Research*.
@@ -62,9 +64,11 @@ The tutorial was generated with R 4.5.0, ggplot2 3.5.2, ez 4.4.0, lme4 1.1.37, l
 
 ## How to cite
 
-If you use this tutorial, please cite both the article and this repository. The citation below will be updated once a DOI is issued.
+If you use this tutorial, please cite both the article and this repository.
 
-> Kim, S., & Suh, M. (2026). *Statistical Modeling of ffERG Response Profiles: An R Tutorial* (Version 1.0.0) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.XXXXXXX
+> Kim, S., & Suh, M. (2026). *Statistical Modeling of ffERG Response Profiles: An R Tutorial* (Version 1.0.1) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.25704105
+
+To cite all versions of this repository (always resolving to the latest version), use the concept DOI: https://doi.org/10.5281/zenodo.25704104
 
 GitHub's **"Cite this repository"** button (right sidebar) gives the citation in APA and BibTeX format, using `CITATION.cff`.
 
