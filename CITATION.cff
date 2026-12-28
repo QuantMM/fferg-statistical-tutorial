@@ -20,11 +20,9 @@ authors:
     given-names: Miyoung
     affiliation: "Department of Food and Human Nutritional Sciences, University of Manitoba, Winnipeg, MB, Canada"
     # orcid: "https://orcid.org/0000-0000-0000-0000"
-version: 1.0.0
+version: 1.0.1
 date-released: "2026-12-27"
-license:
-  - MIT
-  - CC-BY-4.0
+license: CC-BY-4.0
 repository-code: "https://github.com/QuantMM/fferg-statistical-tutorial"
 url: "https://quantmm.github.io/fferg-statistical-tutorial/"
 keywords:
@@ -51,7 +49,7 @@ references:
         given-names: Miyoung
     journal: "Nutritional Neuroscience"
     volume: 23
-    issue: 11
+    issue: "11"
     start: 838
     end: 848
     year: 2020
