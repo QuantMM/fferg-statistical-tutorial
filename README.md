@@ -4,7 +4,7 @@
 
 This repository hosts **Supplementary Material 2** for the article
 
-> Kim, S., & Suh, M. *Statistical Modeling of Full-Field Electroretinography Response Profiles: A Practical Tutorial for Experimental Eye Researchers.* Manuscript submitted to *Experimental Eye Research*.
+> Kim, S., & Suh, M. *Statistical Modeling of Full-Field Electroretinography Response Profiles: A Practical Tutorial from Conventional Approaches to Flexible Models.* Manuscript submitted to *Experimental Eye Research*.
 
 The tutorial uses R to show, step by step, how different analytical strategies represent repeated stimulus measurements in full-field electroretinography (ffERG) intensity–response profiles and account for within-subject dependence. It is written for eye researchers who know ffERG data well but have limited training in statistics.
 
