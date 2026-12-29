@@ -3,9 +3,7 @@ message: "If you use this tutorial, please cite it using the metadata below, tog
 type: software
 title: "Statistical Modeling of ffERG Response Profiles: An R Tutorial"
 abstract: >-
-  Supplementary Material 2 for the article "Statistical Modeling of
-  Full-Field Electroretinography Response Profiles: A Practical Tutorial
-  for Experimental Eye Researchers". A four-part R tutorial covering data
+  Supplementary Material 2 for the article "Statistical Modeling of Full-Field Electroretinography Response Profiles: A Practical Tutorial from Conventional Approaches to Flexible Models". A four-part R tutorial covering data
   setup, exploratory analysis, common statistical approaches (pointwise and
   summary-based ANOVA, nonparametric tests, repeated-measures ANOVA and
   linear mixed-effects models) and generalized additive models for
