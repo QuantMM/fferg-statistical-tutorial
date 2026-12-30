@@ -2,7 +2,7 @@
 
 [![DOI](https://zenodo.org/badge/github/1514340595.svg)](https://doi.org/10.5281/zenodo.25704104)
 
-This repository hosts **Supplementary Material 2** for the article
+This repository hosts the **companion online tutorial** for the article
 
 > Kim, S., & Suh, M. *Statistical Modeling of Full-Field Electroretinography Response Profiles: A Practical Tutorial from Conventional Approaches to Flexible Models.* Manuscript submitted to *Experimental Eye Research*.
 
