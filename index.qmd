@@ -1,0 +1,1563 @@
+---
+title: "Statistical Modeling of ffERG Response Profiles"
+subtitle: "Supplementary Material 2 · Reproducible statistical analyses in R"
+format:
+  html:
+    theme: [cosmo, custom.scss]
+    toc: true
+    toc-location: left
+    toc-title: "On this page"
+    toc-depth: 3
+    code-copy: true
+    embed-resources: true
+    html-math-method: mathml
+    tbl-cap-location: top
+    fig-align: center
+    fig-width: 7
+    fig-height: 4.5
+    lang: en
+execute:
+  warning: false
+  message: false
+knitr:
+  opts_chunk:
+    comment: ""
+    dev: "png"
+    dpi: 150
+---
+
+# Introduction
+
+This supplementary document accompanies the methodological tutorial on the statistical analysis of full-field electroretinography (ffERG) response profiles. Using the same empirical dataset described in Section 2.1 of the main text (McClinton et al., 2020), it illustrates the implementation and interpretation of analytical strategies that differ in how repeated stimulus measurements are represented.
+
+Table 1 in the main manuscript classifies the approaches reported in the literature according to profile handling and treatment of within-subject dependence. To complement the practical tutorial presented in the main manuscript, Supplementary Material 1 examines recurring analytical practices in greater detail, clarifying the statistical assumptions, methodological limitations, and broader repeated-measures concepts relevant to ffERG research. The present document complements these materials by providing step-by-step R implementations, corresponding empirical results, and practical guidance on their visualization and interpretation.
+
+The workflow is organized into four parts, progressing from data setup and exploratory analysis to conventional statistical methods and flexible modeling approaches for nonlinear response profiles.
+
+### Tutorial roadmap {.unnumbered}
+
+1.  **Setup and Data Import**: understand the experimental design and prepare the data.
+2.  **Exploratory Data Analysis**: visualize individual and group-level response profiles.
+3.  **Common Statistical Approaches**: examine pointwise comparisons, summary-based methods, repeated-measures ANOVA and mixed-effects models.
+4.  **Generalized Additive Models**: represent nonlinear profiles and evaluate experimental effects while accounting for repeated observations.
+
+# Part 1. Setup and Data Import {#setup}
+
+## 1.1 Getting started with R
+
+All empirical analyses are implemented in R, a free and open-source programming language and environment for statistical computing (see Section 2.2 of the main text). RStudio is a user-friendly integrated development environment (IDE) that facilitates working with R by providing tools for writing and executing code, managing data, and viewing analytical results and graphical outputs. Although all analyses can be performed directly in R, RStudio is recommended for readers who are new to R.
+
+Both R and RStudio Desktop are freely available and can be downloaded from the following websites:
+
+- R: <https://cran.r-project.org/>
+- RStudio Desktop: <https://posit.co/downloads/>
+
+R should be installed before installing RStudio. Once installed, readers may work in either environment.
+
+The code blocks provided in this tutorial are intended to be executed sequentially from the project directory. Packages generally need to be installed only once, whereas the relevant `library()` commands must be executed in each new R session.
+
+The required packages are introduced at the point of use. Data import, summary statistics, ANOVA, and rank-based comparisons use functions available in base R. Graphical displays are generated using `ggplot2`, and tables are formatted using `knitr`.
+
+Install the visualization package once:
+
+```{r}
+#| eval: false
+install.packages("ggplot2")
+```
+
+For subsequent sessions, load it with:
+
+```{r}
+library(ggplot2)
+```
+
+In this tutorial, the R code and its output appear together. The code-copy button makes it possible to copy the code directly to your own R session.
+
+## 1.2 Importing the ffERG dataset
+
+The example uses the provided tutorial dataset from McClinton et al. (2020), a study of dietary and disease-related differences in retinal function (Table 1; Section 2.1 of the main text). The tutorial dataset is the analysis source for every worked example; it should not be assumed to be identical to the dataset originally used in SAS.
+
+Download the tutorial dataset ([`11steps Scoptopic.csv`](data/11steps%20Scoptopic.csv)) and save it in a folder named `data` inside your tutorial project folder. To read a CSV file into R, use `read.csv()` with a relative path.
+
+```{r}
+erg.dat <- read.csv("data/11steps Scoptopic.csv")
+
+# Inspect the five variables used in this tutorial
+head(erg.dat[, c("ratid", "light", "awave", "diet", "disease")])
+```
+
+The dataset is organized in long format, where each row represents one recorded response from one rat at one light intensity. Other response variables are available in the original file, but the examples below focus on a-wave amplitude.
+
+::: {.callout-tip collapse="true"}
+## Alternative: importing data using the RStudio interface
+
+In RStudio, select **File → Import Dataset → From Text (base)**, locate the CSV file, check the header and separator, and import it into an object named `erg.dat`. For reproducibility, we recommend keeping the `read.csv()` command in your script.
+:::
+
+## 1.3 Understanding the experimental design
+
+The experiment uses a 2 × 2 factorial design crossing diet (control versus carrot supplementation) with disease status (non-diabetic versus diabetic). Each animal belongs to only one experimental group, but contributes multiple responses measured across 11 light intensity levels (indexed 5–15).
+
+| Variable  | Meaning                                         | Role                     |
+|-----------|-------------------------------------------------|--------------------------|
+| `ratid`   | Unique experimental animal identifier           | Subject identifier       |
+| `light`   | Ordered light intensity index (5–15)            | Within-subject predictor |
+| `awave`   | A-wave amplitude on the original recorded scale | Response                 |
+| `diet`    | 0 = control; 1 = carrot-supplemented            | Between-subject factor   |
+| `disease` | 0 = non-diabetic; 1 = diabetic                  | Between-subject factor   |
+
+: Variables used in this tutorial. {.striped .sm}
+
+The stimulus index represents the ordered scotopic intensity series, not a physical intensity unit. The term predictor refers to a variable on the right-hand side of a statistical model and does not imply a causal role. Although recordings occur within a session rather than over time, the repeated-measures structure induces within-rat dependence (see the terminology discussion in Supplementary Material 1). The intensity index (5–15) from the original dataset is retained for illustration. Because the stimulus levels are approximately equally spaced on their original logarithmic scale (log cd·s/m²), any ordered index (e.g., 1–11) can be used equivalently, as long as the ordering is preserved; such a change only shifts the predictor and does not affect tests of main or interaction effects (Section 2.1 of the main text).
+
+::: callout-note
+## Two levels of information
+
+The experimental unit for diet and disease is the **rat**. Repeated observations at different light intensities provide information about each rat's response profile, but they are not additional independent animals.
+:::
+
+## 1.4 Verifying and preparing the dataset
+
+| Group  | Diet    | Disease      | Rats | Observations |
+|--------|---------|--------------|-----:|-------------:|
+| Cont   | Control | Non-diabetic |    6 |           66 |
+| Cont-C | Carrot  | Non-diabetic |    6 |           66 |
+| Diab   | Control | Diabetic     |    8 |           88 |
+| Diab-C | Carrot  | Diabetic     |    8 |           88 |
+
+: Experimental groups in the tutorial dataset. {.striped .sm}
+
+Before analysis, check the number of independent subjects, total observations, group sizes, and missing values.
+
+```{r}
+# Number of unique animals and recorded observations
+c(animals = length(unique(erg.dat$ratid)),
+  observations = nrow(erg.dat))
+```
+
+```{r}
+# Number of observations per animal
+table(table(erg.dat$ratid))
+```
+
+```{r}
+# Missing values in the five variables
+colSums(is.na(erg.dat[, c("ratid", "light", "awave", "diet", "disease")]))
+```
+
+In R, categorical variables are represented as factors, and the `$` operator is used to access or create a variable within a dataset (e.g., `erg.dat$diet`). We use `factor()` to identify categorical variables and replace numeric codes with meaningful labels. We also create a group variable by combining diet and disease status, and a categorical version of light intensity (`light_factor`) while retaining the original numeric variable for subsequent analyses.
+
+```{r}
+erg.dat$ratid <- factor(erg.dat$ratid)
+
+erg.dat$diet <- factor(erg.dat$diet,
+                       levels = c(0, 1),
+                       labels = c("Control", "Carrot"))
+
+erg.dat$disease <- factor(erg.dat$disease,
+                          levels = c(0, 1),
+                          labels = c("Non-diabetic", "Diabetic"))
+
+erg.dat$group <- with(erg.dat, interaction(diet, disease, sep = ":"))
+erg.dat$group <- factor(erg.dat$group,
+  levels = c("Control:Non-diabetic", "Carrot:Non-diabetic",
+             "Control:Diabetic", "Carrot:Diabetic"),
+  labels = c("Cont", "Cont-C", "Diab", "Diab-C"))
+
+erg.dat$light_factor <- factor(erg.dat$light)
+```
+
+The resulting table shows the number of unique rats in each experimental group, rather than the number of repeated observations.
+
+```{r}
+# Count unique rats, not all repeated measurements
+rat_info <- unique(erg.dat[, c("ratid", "group")])
+table(rat_info$group)
+```
+
+# Part 2. Exploratory Data Analysis {#explore}
+
+## 2.1 Exploring individual response profiles
+
+To characterize the structure of the response profiles (Section 3.1, Figure 1 of the main text), a-wave amplitude is plotted as a function of light intensity for each rat. The overall mean trajectory is superimposed on the individual trajectories.
+
+```{r}
+#| fig-cap: "Observed individual a-wave profiles (grey) and the overall mean response (blue)."
+#| fig-alt: "Twenty-eight grey response trajectories and a blue mean curve across eleven intensities. The mean rises, peaks around the middle to upper intensity range, then declines slightly."
+overall_mean <- aggregate(awave ~ light, data = erg.dat, FUN = mean)
+
+ggplot(erg.dat, aes(x = light, y = awave, group = ratid)) +
+  geom_line(colour = "grey65", alpha = 0.6) +
+  geom_line(data = overall_mean,
+            aes(x = light, y = awave, group = 1),
+            colour = "#245A81", linewidth = 1.3) +
+  scale_x_continuous(breaks = 5:15) +
+  labs(x = "Light intensity (index)", y = "A-wave amplitude") +
+  theme_minimal(base_size = 12)
+```
+
+The grey curves reveal substantial between-subject variability in response magnitude and shape. The overlaid mean trajectory exhibits a nonlinear pattern, increasing at lower intensities, reaching a broad peak and declining slightly at higher intensities. This descriptive representation motivates models that account for both the nonlinear response function and subject-specific variability.
+
+## 2.2 Distribution at each intensity
+
+Boxplots supplement the trajectory display by characterizing the marginal distribution of the response at each stimulus level, including its median, spread, and potential asymmetry or unusual observations.
+
+```{r}
+#| fig-cap: "Distribution of measured a-wave amplitudes at each light intensity."
+#| fig-alt: "Boxplots at 11 intensity levels illustrating differences in median and spread."
+ggplot(erg.dat, aes(x = light_factor, y = awave)) +
+  geom_boxplot(fill = "#D8E5EC", colour = "#34556B", width = 0.65) +
+  labs(x = "Light intensity (index)", y = "A-wave amplitude") +
+  theme_minimal(base_size = 12)
+```
+
+Variability is not identical across intensity levels. These boxplots combine observations from the four experimental conditions, and so they describe the marginal distribution at each intensity, not the residual variance under a fitted model. They are not a test of normality or homogeneity of residual variances.
+
+## 2.3 Exploring experimental group differences
+
+To examine the between-subject structure, trajectories are stratified by the four experimental conditions. Thin lines denote individual rats and thick lines represent the group-level mean responses.
+
+```{r}
+#| fig-cap: "Observed individual trajectories and group mean response profiles. All panels use identical axis scales."
+#| fig-alt: "Four panels show individual and mean response curves for Cont, Cont-C, Diab and Diab-C. Non-diabetic groups tend to have higher responses."
+#| fig-height: 6
+group_means <- aggregate(awave ~ light + group,
+                         data = erg.dat, FUN = mean)
+
+group_colours <- c("Cont" = "#245A81", "Cont-C" = "#168476",
+                   "Diab" = "#BA6B2B", "Diab-C" = "#884E80")
+
+ggplot(erg.dat, aes(x = light, y = awave, group = ratid,
+                    colour = group)) +
+  geom_line(alpha = 0.26, linewidth = 0.55) +
+  geom_line(data = group_means,
+            aes(x = light, y = awave, group = group),
+            linewidth = 1.25) +
+  facet_wrap(~ group, ncol = 2) +
+  scale_colour_manual(values = group_colours) +
+  scale_x_continuous(breaks = c(5, 7, 9, 11, 13, 15)) +
+  labs(x = "Light intensity (index)", y = "A-wave amplitude") +
+  theme_minimal(base_size = 12) +
+  theme(legend.position = "none")
+```
+
+Mean response curves also allow direct descriptive comparison between conditions.
+
+```{r}
+#| fig-cap: "Observed group mean a-wave responses at the 11 sampled intensities."
+#| fig-alt: "Four group mean curves. Higher curves in non-diabetic groups and a changing difference between diet groups suggest an interaction pattern."
+ggplot(group_means, aes(x = light, y = awave, colour = group)) +
+  geom_line(linewidth = 1.2) +
+  geom_point(size = 1.8) +
+  scale_colour_manual(values = group_colours) +
+  scale_x_continuous(breaks = 5:15) +
+  labs(x = "Light intensity (index)", y = "A-wave amplitude",
+       colour = "Group") +
+  theme_minimal(base_size = 12) +
+  theme(legend.position = "bottom")
+```
+
+As discussed in Section 3.1 of the main text, the observed response profiles suggest lower amplitudes in diabetic animals. Among non-diabetic animals, carrot supplementation is associated with higher responses across much of the intensity range, whereas the direction is reversed among diabetic animals. This pattern suggests a potential diet × disease interaction; however, substantial within-group variability limits conclusions based on visual inspection alone.
+
+# Part 3. Common Statistical Approaches {#approaches}
+
+The conventional methods in this section correspond to the analytical practices reviewed in Table 1 and Supplementary Material 1. We begin with pointwise and summary-based comparisons (Section 3.2 of the main text), then proceed to repeated-measures ANOVA (Section 3.3) and mixed-effects models with prespecified functional forms (Section 3.4).
+
+## 3.1 ANOVA at individual stimulus levels
+
+Separate factorial ANOVAs are conducted at each of the 11 intensities. Each model includes diet, disease and their interaction; at a given intensity, each rat contributes a single observation. This approach does not jointly model the repeated observations (Table 1, category A; Supplementary Material 1, Pattern 1). Similar approaches were used by Rubin et al. (2022) for recovery-stage comparisons and by Mohan et al. (2023) for pointwise rank-based comparisons.
+
+```{r}
+# Fit a separate two-factor ANOVA at each intensity.
+pointwise <- do.call(rbind, lapply(split(erg.dat, erg.dat$light),
+  function(d) {
+    tab <- summary(aov(awave ~ diet * disease, data = d))[[1]]
+    data.frame(light = d$light[1],
+               diet = tab[1, "Pr(>F)"],
+               disease = tab[2, "Pr(>F)"],
+               interaction = tab[3, "Pr(>F)"])
+  }))
+rownames(pointwise) <- NULL
+
+display_p <- function(d) {
+  d[-1] <- lapply(d[-1], format.pval, digits = 3, eps = 1e-16)
+  d
+}
+
+knitr::kable(display_p(pointwise),
+             col.names = c("Light intensity", "Diet", "Disease", "Diet × Disease"),
+             caption = "Unadjusted p-values from intensity-specific ANOVAs.")
+```
+
+To distinguish exploratory intensity-specific findings from multiplicity-controlled inference, the following code applies Holm adjustment across the 11 tests for each effect. The family of hypotheses is specified separately for each effect for illustration; a different confirmatory analysis plan may define a broader family.
+
+```{r}
+pointwise_adj <- pointwise
+pointwise_adj[-1] <- lapply(pointwise[-1], p.adjust, method = "holm")
+
+knitr::kable(display_p(pointwise_adj),
+             col.names = c("Light intensity", "Diet", "Disease", "Diet × Disease"),
+             caption = "Holm-adjusted p-values within each effect.")
+```
+
+At the nominal 0.05 level, disease-related differences are detected at intensities 7–15; diet alone is not significant at any intensity. The diet × disease interaction is significant at intensities 7–12 and 14. After Holm adjustment within the interaction family, evidence remains at intensities 10–12. These tests do not establish a global interaction across the response profile. Adjustment addresses multiplicity but does not recover information about the continuous response function or estimate within-subject dependence.
+
+## 3.2 ANOVA using mean response {#mean-anova}
+
+This approach examines whether the average a-wave response across the 11 sampled intensity levels differs by diet, disease status, or their interaction. The repeated measurements are reduced to a single mean response per rat, allowing a standard two-factor ANOVA with the animal as the independent experimental unit (Table 1, category B). While this approach evaluates differences in overall response magnitude, it does not reveal how these differences vary across light intensities.
+
+### Calculating subject-level mean responses
+
+Use `aggregate()` to compute the arithmetic mean of a-wave amplitudes within each animal. All 11 sampled intensities receive equal weight. This is not the continuous area under the curve or the maximum response.
+
+```{r}
+rat_means <- aggregate(
+  awave ~ ratid + diet + disease + group,
+  data = erg.dat,
+  FUN = mean
+)
+
+names(rat_means)[names(rat_means) == "awave"] <- "mean_awave"
+
+head(rat_means)
+```
+
+```{r}
+nrow(rat_means)
+```
+
+We now have 28 rows, one for each rat. The original 308 measurements have been reduced to 28 summary outcomes.
+
+### Distribution of subject-level mean responses
+
+```{r}
+#| fig-cap: "Mean a-wave amplitude for each rat. Diamonds are group means; circles are individual rat mean responses."
+#| fig-alt: "Four groups of individual rat means and group averages. The two diet differences have opposite signs across disease strata."
+#| fig-height: 4
+ggplot(rat_means, aes(x = group, y = mean_awave, colour = group)) +
+  geom_point(position = position_jitter(width = 0.10, height = 0, seed = 17),
+             size = 2.2, alpha = 0.65) +
+  stat_summary(fun = mean, geom = "point", shape = 18, size = 4.5) +
+  scale_colour_manual(values = group_colours) +
+  labs(x = "Experimental group", y = "Mean a-wave amplitude") +
+  theme_minimal(base_size = 12) +
+  theme(legend.position = "none")
+```
+
+### Factorial ANOVA
+
+The formula `mean_awave ~ diet * disease` includes the two main effects and their interaction. The asterisk expands into `diet + disease + diet:disease`.
+
+```{r}
+mean_model <- aov(mean_awave ~ diet * disease, data = rat_means)
+summary(mean_model)
+```
+
+- The disease main effect is statistically significant (F(1, 24) = 46.64, p < .001).
+- The diet main effect is not statistically significant in this sequential analysis (p = .893).
+- The diet × disease interaction is statistically significant (F(1, 24) = 10.47, p = .0035), indicating evidence of a difference between diet contrasts across disease strata under this model.
+
+A statistically significant interaction does not imply that each simple diet effect is individually significant.
+
+### Interpretation of the interaction contrast
+
+While the ANOVA tests whether the diet × disease interaction is statistically significant, examining the group means helps us understand its direction and magnitude.
+
+```{r}
+mean_by_group <- aggregate(mean_awave ~ group, rat_means, mean)
+mean_by_group
+```
+
+Carrot supplementation is associated with a higher mean response among non-diabetic rats (180.12 − 141.68 = 38.44), but a lower mean response among diabetic rats (71.56 − 102.93 = −31.37). The interaction quantifies the difference between these two diet effects:
+
+$$I = (\mu_{\text{Diab-C}}-\mu_{\text{Diab}}) - (\mu_{\text{Cont-C}}-\mu_{\text{Cont}})$$
+
+To estimate this interaction and its uncertainty, we fit a linear model that directly estimates the four group means and apply contrast weights corresponding to the formula above.
+
+```{r}
+# Fit a model containing the four group means
+group_model <- lm(mean_awave ~ 0 + group, data = rat_means)
+
+# Contrast weights follow Cont, Cont-C, Diab, Diab-C order
+w <- c(1, -1, -1, 1)
+
+estimate <- sum(w * coef(group_model))
+se <- sqrt(drop(t(w) %*% vcov(group_model) %*% w))
+df <- df.residual(group_model)
+
+ci <- estimate + c(-1, 1) * qt(0.975, df) * se
+
+round(c(estimate = estimate, SE = se,
+        lower_95 = ci[1], upper_95 = ci[2]), 2)
+```
+
+The estimated diet effect is 69.81 amplitude units smaller among diabetic rats than among non-diabetic rats (95% CI: −114.33 to −25.29). The confidence interval is based on the same error assumptions as the conventional ANOVA model. Note that this interaction represents a single contrast averaged across the 11 sampled intensities. In Section 4.4, we extend this formulation to examine how the interaction varies with light intensity.
+
+::: {.callout-note collapse="true"}
+## Why might a different ANOVA table produce different p-values?
+
+The experimental design is unbalanced. Sequential tests depend on term order and need not equal tests based on equally weighted marginal group means. The interaction contrast above is explicit and yields the same interaction test in this two-factor setting. When reporting main effects for an unbalanced design, state the weighting and testing convention.
+:::
+
+### Model diagnostics
+
+The ANOVA assumes independent errors with constant variance and a normal distribution. Because the analysis uses one mean response per rat, the residuals are examined at the animal level.
+
+```{r}
+#| fig-cap: "Residual-versus-fitted and normal Q–Q plots for the mean-response ANOVA."
+#| fig-alt: "Two diagnostic plots used to examine residual spread and normality in a sample of 28 rats."
+#| fig-height: 4
+old_par <- par(mfrow = c(1, 2))
+plot(mean_model, which = 1:2)
+par(old_par)
+```
+
+The residual-versus-fitted plot helps identify unequal error variances and unusual observations, while the normal Q–Q plot helps assess departures from normality. With only six to eight rats per group, these plots provide limited information about potential violations of model assumptions and should therefore be interpreted cautiously.
+
+### Interpretation and limits
+
+The analysis answers a valid question about the average response across the measured intensities. It does not show how the effect varies across the intensity range. Two animals with different response shapes could have the same mean. This is the key distinction between a summary-based analysis and a response-profile analysis.
+
+## 3.3 ANOVA using peak response
+
+A second summary-based analysis (Table 1, category B) uses the largest a-wave amplitude observed across the 11 sampled intensity levels for each rat. As in the mean-response analysis, the repeated measurements are reduced to a single value per rat, allowing a standard two-factor ANOVA.
+
+### Calculating subject-level peak responses
+
+```{r}
+rat_peaks <- aggregate(awave ~ ratid + diet + disease + group,
+                       data = erg.dat, FUN = max)
+
+names(rat_peaks)[names(rat_peaks) == "awave"] <- "peak_awave"
+
+aggregate(peak_awave ~ group, rat_peaks, mean)
+```
+
+### Distribution of subject-level peak responses
+
+```{r}
+#| fig-cap: "Peak a-wave amplitude for each rat. Diamonds are group means; circles are individual rat peak responses."
+#| fig-alt: "Four groups of individual rat peak responses with group averages shown as diamonds."
+#| fig-height: 4
+ggplot(rat_peaks, aes(group, peak_awave, colour = group)) +
+  geom_point(position = position_jitter(width = 0.08, height = 0, seed = 17),
+             size = 2) +
+  stat_summary(fun = mean, geom = "point", shape = 18, size = 4) +
+  scale_colour_manual(values = group_colours) +
+  labs(x = "Experimental group", y = "Peak a-wave amplitude") +
+  theme_minimal(base_size = 12) +
+  theme(legend.position = "none")
+```
+
+### Factorial ANOVA
+
+Using the same model specification as in the mean-response analysis, we examine the effects of diet, disease, and their interaction on peak response.
+
+```{r}
+peak_model <- aov(peak_awave ~ diet * disease, data = rat_peaks)
+summary(peak_model)
+```
+
+- The disease main effect is statistically significant (F(1, 24) = 55.67, p < .001).
+- The diet main effect is not statistically significant (p = .678).
+- The diet × disease interaction is statistically significant (F(1, 24) = 7.79, p = .0101).
+
+### Interpretation and limits
+
+The peak-response analysis yields a pattern of statistical significance similar to that of the mean-response analysis. However, the two approaches address different research questions: the mean represents the average response across the sampled intensities, whereas the peak represents the largest observed response, regardless of the intensity at which it occurs.
+
+Both summaries may be appropriate when they directly address the scientific objective. However, neither retains information about the shape of the response profile or how experimental effects vary across light intensities. The same consideration applies to other summary-based approaches reported in the literature, such as comparisons of extracted physiological parameters or percentage changes (e.g., Lee and Bui, 2024; Rai et al., 2025, Table 1).
+
+## 3.4 Nonparametric alternatives
+
+Nonparametric methods are often used as alternatives to ANOVA to reduce reliance on distributional assumptions, particularly in small samples (Supplementary Material 1, Pattern 2; e.g., Mohan et al., 2023; Dornstauder et al., 2012). Here, we apply rank-based tests to the same data representations used in Sections 3.1–3.3: responses at individual intensity levels, subject-level mean responses, and subject-level peak responses.
+
+### Testing procedure
+
+We use the Kruskal–Wallis test to compare responses separately by diet (two groups), disease status (two groups), and experimental condition (four groups). The four-group comparison tests for overall differences among the experimental conditions, rather than a factorial interaction.
+
+The following function performs these three tests for a specified response variable and returns their p-values.
+
+```{r}
+rank_tests <- function(d, response) {
+  y <- d[[response]]
+  c(diet = kruskal.test(y ~ d$diet)$p.value,
+    disease = kruskal.test(y ~ d$disease)$p.value,
+    four_groups = kruskal.test(y ~ d$group)$p.value)
+}
+```
+
+### Pointwise comparisons
+
+As in Section 3.1, separate analyses are conducted at each of the 11 light intensity levels.
+
+```{r}
+rank_pointwise <- do.call(rbind,
+  lapply(split(erg.dat, erg.dat$light),
+         rank_tests, response = "awave"))
+
+knitr::kable(
+  data.frame(light = rownames(rank_pointwise),
+             apply(rank_pointwise, 2, format.pval, digits = 3)),
+  col.names = c("Light intensity", "Diet", "Disease", "Four groups"),
+  row.names = FALSE,
+  caption = "Unadjusted rank-based p-values at individual intensities."
+)
+```
+
+Similar to the pointwise ANOVA results, differences associated with disease status are more evident at higher light intensities. These p-values are unadjusted for multiple comparisons.
+
+### Summary-based comparisons
+
+We next apply the same tests to the subject-level mean and peak responses obtained in Sections 3.2 and 3.3.
+
+```{r}
+rank_summary <- rbind(
+  Mean = rank_tests(rat_means, "mean_awave"),
+  Peak = rank_tests(rat_peaks, "peak_awave")
+)
+
+knitr::kable(
+  data.frame(response = rownames(rank_summary),
+             apply(rank_summary, 2, format.pval, digits = 3)),
+  col.names = c("Response", "Diet", "Disease", "Four groups"),
+  row.names = FALSE,
+  caption = "Rank-based tests of subject-level summaries."
+)
+```
+
+For both mean and peak responses, the tests identify statistically significant differences by disease status and among the four experimental conditions, but not by diet alone.
+
+Unlike factorial ANOVA, however, the separate two-group tests do not adjust for the other experimental factor, and the four-group test does not directly evaluate the diet × disease interaction.
+
+### Diet comparisons within disease groups
+
+To further examine diet-related differences, we conduct separate Wilcoxon rank-sum (Mann–Whitney U) tests within the non-diabetic and diabetic groups.
+
+```{r}
+within_disease <- function(d, response) {
+  sapply(split(d, d$disease), function(z)
+    wilcox.test(z[[response]] ~ z$diet, exact = FALSE)$p.value)
+}
+
+simple_rank <- rbind(
+  Mean = within_disease(rat_means, "mean_awave"),
+  Peak = within_disease(rat_peaks, "peak_awave")
+)
+
+knitr::kable(simple_rank, digits = 4,
+             caption = "Unadjusted within-disease rank-sum tests.")
+```
+
+These tests assess diet-related differences separately within each disease group. A difference in statistical significance between the two groups does not, by itself, establish an interaction.
+
+### Interpretation and limits
+
+The parametric and nonparametric analyses yield broadly similar findings regarding disease-related and overall group differences, although they do not necessarily test equivalent hypotheses.
+
+More importantly, replacing ANOVA with rank-based tests changes the statistical testing procedure but not the representation of the response data. Pointwise analyses still examine individual intensities separately, while mean- and peak-based analyses still reduce each response profile to a single value. Consequently, the limitations associated with these data representations remain unchanged.
+
+## 3.5 Repeated-measures ANOVA
+
+Unlike the preceding approaches, repeated-measures analysis of variance (RM-ANOVA) retains all 11 measurements per rat and analyzes them jointly (Table 1, category C; Supplementary Material 1, Pattern 3). Light intensity is treated as a categorical within-subject factor, while diet and disease are treated as between-subject factors.
+
+This approach allows us to examine not only overall differences between experimental groups but also whether the effects of diet and disease vary across light intensities. A similar treatment of repeated measurement conditions is illustrated by Nguyen et al. (2025) in Table 1.
+
+### Factorial repeated-measures ANOVA
+
+We use the `ezANOVA()` function from the `ez` package. The arguments specify the response variable (`dv`), subject identifier (`wid`), within-subject factor (`within`), and between-subject factors (`between`).
+
+```{r}
+#| eval: false
+# Install the package once if needed
+install.packages("ez")
+```
+
+```{r}
+library(ez)
+
+RM_model <- ezANOVA(
+  data = erg.dat,
+  dv = awave,
+  wid = ratid,
+  within = .(light_factor),
+  between = .(diet, disease),
+  type = 2,
+  detailed = TRUE
+)
+```
+
+To make the output easier to read, the following code relabels the model terms and keeps the key test statistics.
+
+```{r}
+effect_labels <- c(
+  "diet" = "Diet",
+  "disease" = "Disease",
+  "light_factor" = "Light intensity",
+  "diet:disease" = "Diet × Disease",
+  "diet:light_factor" = "Diet × Intensity",
+  "disease:light_factor" = "Disease × Intensity",
+  "diet:disease:light_factor" = "Diet × Disease × Intensity"
+)
+
+RM_table <- subset(RM_model$ANOVA, Effect != "(Intercept)")
+RM_table$Effect <- effect_labels[RM_table$Effect]
+RM_table$p <- format.pval(RM_table$p, digits = 3, eps = 1e-16)
+
+knitr::kable(RM_table[, c("Effect", "DFn", "DFd", "F", "p")],
+             digits = 3, row.names = FALSE,
+             caption = "Repeated-measures ANOVA results.")
+```
+
+### Understanding the model output
+
+The results can be divided into two sets of effects, addressing different research questions.
+
+#### Between-subject effects
+
+- **Diet**: Do mean responses across intensities differ by diet?
+- **Disease**: Do mean responses across intensities differ by disease status?
+- **Diet × Disease**: Does the average diet effect differ between diabetic and non-diabetic rats?
+
+For this dataset, the corresponding F-statistics are identical to those obtained from the mean-response ANOVA in Section 3.2.
+
+#### Within-subject effects
+
+- **Intensity**: Does the mean response vary across intensity levels?
+- **Diet × Intensity**: Does the diet effect vary across intensity levels?
+- **Disease × Intensity**: Does the disease effect vary across intensity levels?
+- **Diet × Disease × Intensity**: Does the interaction between diet and disease vary across intensity levels?
+
+These additional effects allow us to investigate differences across the response profile that cannot be examined using a single mean or peak response per rat.
+
+### Checking the sphericity assumption
+
+Conventional univariate RM-ANOVA assumes sphericity, meaning that the variances of the differences between all pairs of repeated measurement conditions are equal. This assumption affects statistical tests involving the within-subject factor.
+
+Mauchly's test is used to assess potential violations of this assumption.
+
+```{r}
+mauchly <- RM_model[["Mauchly's Test for Sphericity"]]
+mauchly$Effect <- effect_labels[mauchly$Effect]
+mauchly$p <- format.pval(mauchly$p, digits = 3)
+
+knitr::kable(mauchly[, c("Effect", "W", "p")],
+             digits = 4, row.names = FALSE,
+             caption = "Mauchly's test of sphericity.")
+```
+
+The significant Mauchly's test (p = .0000273) provides evidence against the sphericity assumption. Corrections to the degrees of freedom are therefore considered for tests involving light intensity.
+
+### Sphericity-corrected results
+
+The `ezANOVA()` function provides both Greenhouse–Geisser and Huynh–Feldt corrections.
+
+```{r}
+correction <- RM_model[["Sphericity Corrections"]]
+correction$Effect <- effect_labels[correction$Effect]
+
+correction[["p[GG]"]] <- format.pval(
+  correction[["p[GG]"]], digits = 3, eps = 1e-16)
+
+correction[["p[HF]"]] <- format.pval(
+  correction[["p[HF]"]], digits = 3, eps = 1e-16)
+
+knitr::kable(correction[, c("Effect", "GGe", "p[GG]", "HFe", "p[HF]")],
+             digits = 4, row.names = FALSE,
+             col.names = c("Effect", "GG ε", "GG p", "HF ε", "HF p"),
+             caption = "Greenhouse–Geisser and Huynh–Feldt corrections.")
+```
+
+Based on the Greenhouse–Geisser-corrected results:
+
+- The intensity effect remains statistically significant (p < .001).
+- The diet × intensity interaction is not statistically significant (p = .763).
+- The disease × intensity interaction remains statistically significant (p < .001).
+- The diet × disease × intensity interaction remains statistically significant (p = .00675).
+
+### A note on sums of squares
+
+Because the experimental groups have unequal sample sizes, the choice of sums of squares should be considered. Type II sums of squares are used here because this version of the `ez` package provides sphericity tests and corrections under this specification.
+
+For the present dataset, the Type II tests yield the same F-statistics for all non-intercept effects as the Type I tests reported in the main text. This equivalence does not necessarily hold in other unbalanced designs.
+
+```{r}
+RM_type1 <- ezANOVA(
+  data = erg.dat,
+  dv = awave,
+  wid = ratid,
+  within = .(light_factor),
+  between = .(diet, disease),
+  type = 1,
+  detailed = TRUE
+)
+
+idx <- match(RM_type1$ANOVA$Effect, RM_model$ANOVA$Effect)
+
+all.equal(RM_type1$ANOVA$F, RM_model$ANOVA$F[idx])
+```
+
+### Interpretation and limits
+
+Unlike the mean- and peak-response analyses, RM-ANOVA retains information about differences across light intensities. In particular, the significant diet × disease × intensity interaction indicates that the interaction between diet and disease is not constant across the sampled intensity levels.
+
+However, because light intensity is treated as a categorical factor, the model does not explicitly represent the ordered, continuous nature of the stimulus or describe the functional form of the response profile. Modeling intensity as a numeric predictor provides an alternative approach, as illustrated in the following section.
+
+## 3.6 Linear mixed-effects models
+
+In contrast to RM-ANOVA, which treats light intensity as a categorical factor, a linear mixed-effects model can represent intensity as a numeric predictor and describe the response profile using a specified functional form (Table 1, category D).
+
+This approach allows us to model population-level response profiles while accounting for individual variability and within-subject dependence through random effects. We begin with linear response profiles, extend them to quadratic profiles, and then examine whether the shape of the response profile differs across experimental groups.
+
+### 3.6.1 Linear response profiles
+
+We begin by assuming a linear relationship between light intensity and a-wave amplitude. Two models are considered:
+
+- **Random-intercept model**: allows rats to differ in their overall response levels.
+- **Random-intercept and random-slope model**: additionally allows rats to differ in their rates of change across intensities.
+
+Before fitting these models, we center light intensity at its lowest observed value (5), so that an intensity value of zero corresponds to the first measured intensity.
+
+```{r}
+#| eval: false
+# Install the package once if needed
+install.packages("lmerTest")
+```
+
+```{r}
+library(lmerTest)
+
+erg.dat$x <- erg.dat$light - 5
+
+# Random-intercept model
+RI_model <- lmer(
+  awave ~ x + diet * disease + (1 | ratid),
+  data = erg.dat, REML = TRUE
+)
+
+# Random-intercept and random-slope model
+RS_model <- lmer(
+  awave ~ x + diet * disease + (x | ratid),
+  data = erg.dat, REML = TRUE
+)
+```
+
+In the model formula, `(1 | ratid)` specifies a random intercept for each rat, whereas `(x | ratid)` specifies both a random intercept and a random slope, allowing these two random effects to be correlated.
+
+Both models include diet, disease, and their interaction as fixed effects. The following code places the fixed-effect estimates of the two models side by side.
+
+```{r}
+term_labels <- c(
+  "(Intercept)" = "Intercept",
+  "x" = "Intensity (x)",
+  "I(x^2)" = "Intensity squared",
+  "dietCarrot" = "Diet",
+  "diseaseDiabetic" = "Disease",
+  "dietCarrot:diseaseDiabetic" = "Diet × Disease"
+)
+
+linear_fixed <- data.frame(
+  term = term_labels[names(fixef(RI_model))],
+  RI = fixef(RI_model),
+  RS = fixef(RS_model)
+)
+
+knitr::kable(linear_fixed, digits = 2, row.names = FALSE,
+             col.names = c("Fixed effect", "Random-intercept estimate",
+                           "Random-slope estimate"),
+             caption = "Fixed-effect estimates of the two linear models.")
+```
+
+The two models estimate the same population-level linear slope for this dataset but differ in their estimates of experimental effects and associated uncertainty.
+
+To examine how individual response profiles vary, we extract the estimated random-effect and residual standard deviations.
+
+```{r}
+VarCorr(RS_model)
+```
+
+The random-intercept and random-slope standard deviations describe between-rat variability in response levels at the first measured intensity and rates of change, respectively.
+
+Although these models account for individual variability, both assume a linear population-level response profile. This assumption is restrictive given the nonlinear patterns observed in Section 2.1.
+
+### 3.6.2 Quadratic response profiles
+
+To accommodate curvature in the response profile, we extend the random-slope model by adding a quadratic intensity term, `I(x^2)`, to the fixed-effects specification.
+
+```{r}
+Q_model <- lmer(
+  awave ~ x + I(x^2) + diet * disease + (x | ratid),
+  data = erg.dat, REML = TRUE
+)
+
+Q_coef <- summary(Q_model)$coefficients
+
+knitr::kable(
+  data.frame(term = term_labels[rownames(Q_coef)],
+             estimate = round(Q_coef[, "Estimate"], 2),
+             se = round(Q_coef[, "Std. Error"], 2),
+             p = format.pval(Q_coef[, "Pr(>|t|)"], digits = 3, eps = 0.001)),
+  row.names = FALSE,
+  col.names = c("Fixed effect", "Estimate", "SE", "p"),
+  caption = "Fixed effects of the quadratic random-slope model."
+)
+```
+
+The positive linear coefficient and negative quadratic coefficient describe a response profile that initially increases and subsequently declines.
+
+The estimated diet × disease interaction is −54.52 (p = .0082). Because the model uses reference-level coding, the individual diet and disease coefficients represent effects at the reference level of the other factor, rather than marginal main effects as reported in the preceding ANOVA analyses.
+
+The model retains random intercepts and random linear slopes, allowing rats to differ in their initial response levels and linear components of change while sharing a common quadratic coefficient.
+
+```{r}
+VarCorr(Q_model)
+```
+
+Compared with the linear random-slope model, the quadratic model has a smaller residual standard deviation (31.10 versus 46.63), consistent with its improved representation of the nonlinear response profile.
+
+### 3.6.3 Allowing individual variation in curvature
+
+The preceding quadratic model assumes a common curvature across rats. Individual variation in curvature can be accommodated by including an additional random effect for the quadratic term.
+
+```{r}
+Q_full <- lmer(
+  awave ~ x + I(x^2) + diet * disease +
+    (1 + x + I(x^2) | ratid),
+  data = erg.dat, REML = TRUE
+)
+```
+
+However, increasing model complexity also increases the number of parameters that must be estimated. With only 28 rats, it is important to examine whether the resulting random-effects structure can be adequately estimated.
+
+```{r}
+knitr::kable(
+  data.frame(
+    model = c("Linear random intercept",
+              "Linear random slope",
+              "Quadratic random slope",
+              "Quadratic random curvature"),
+    singular = sapply(
+      list(RI_model, RS_model, Q_model, Q_full),
+      lme4::isSingular
+    )
+  ),
+  col.names = c("Model", "Singular fit"),
+  caption = "Singularity check for the four mixed-effects models."
+)
+```
+
+```{r}
+VarCorr(Q_full)
+```
+
+The model allowing individual variation in curvature produces a singular fit, indicating that at least one dimension of the random-effects covariance structure is estimated on the boundary of its parameter space.
+
+For the following analyses, we therefore retain the simpler random-effects structure consisting of random intercepts and random linear slopes.
+
+### 3.6.4 Allowing group-specific response profiles
+
+In the preceding models, diet and disease interact with each other but not with intensity. Consequently, experimental groups can differ in response magnitude, but their population-level response profiles are assumed to have the same shape.
+
+To examine whether the shape of the response profile also differs across experimental groups, we include interactions of diet and disease with both the linear and quadratic intensity terms.
+
+```{r}
+Q_shape <- lmer(
+  awave ~ (x + I(x^2)) * diet * disease + (x | ratid),
+  data = erg.dat, REML = FALSE
+)
+```
+
+This specification allows each experimental group to have a different intercept, linear coefficient, and quadratic coefficient at the population level.
+
+We compare this model with the parallel-profile quadratic model using a likelihood ratio test. Because the models differ in their fixed-effects specification, both are fitted using maximum likelihood (`REML = FALSE`) for this comparison.
+
+```{r}
+Q_parallel <- update(Q_model, REML = FALSE)
+
+lrt <- anova(Q_parallel, Q_shape)
+
+knitr::kable(
+  data.frame(model = c("Parallel profiles", "Group-specific profiles"),
+             npar = lrt$npar, AIC = lrt$AIC, BIC = lrt$BIC,
+             logLik = lrt$logLik),
+  digits = 1, row.names = FALSE,
+  col.names = c("Model", "Parameters", "AIC", "BIC", "Log-likelihood"),
+  caption = "Comparison of parallel and group-specific quadratic models."
+)
+```
+
+Likelihood ratio test: χ²(`r lrt$Df[2]`) = `r sprintf("%.2f", lrt$Chisq[2])`, p < .001.
+
+The comparison provides evidence that allowing group-specific response shapes improves model fit. This finding is consistent with the significant intensity-related interactions observed in the repeated-measures ANOVA in Section 3.5.
+
+The likelihood ratio test jointly evaluates the six additional fixed-effect terms associated with group-specific changes in slope and curvature; it is not a separate test of the diet × disease interaction.
+
+### 3.6.5 Comparing fitted response profiles
+
+We now visualize the fitted population-level response profiles from three models to examine how different model specifications influence the representation of experimental group differences.
+
+| Model                    | Functional form | Population-level group differences   |
+|--------------------------|-----------------|--------------------------------------|
+| Linear                   | Linear          | Response level                       |
+| Parallel quadratic       | Quadratic       | Response level                       |
+| Group-specific quadratic | Quadratic       | Response level, slope, and curvature |
+
+: Three mixed-effects models compared in this section. {.striped .sm}
+
+For this comparison, we use estimates obtained through restricted maximum likelihood (REML). The group-specific quadratic model is therefore refitted using `REML = TRUE`.
+
+Setting `re.form = NA` excludes subject-specific random effects from the fitted values, allowing us to visualize the estimated population-level profiles.
+
+```{r}
+#| fig-cap: "Observed group means and fitted population-level response profiles from the linear, parallel quadratic, and group-specific quadratic mixed-effects models. All panels use identical axis scales."
+#| fig-alt: "Three panels of fitted group response curves with observed group means as points."
+#| fig-width: 9
+#| fig-height: 4.2
+# Refit the group-specific model using REML
+Q_shape_REML <- update(Q_shape, REML = TRUE)
+
+# Create a prediction dataset
+grid <- unique(
+  erg.dat[, c("light", "x", "diet", "disease", "group")]
+)
+
+# Obtain population-level predictions
+grid$Linear <- predict(
+  RS_model, newdata = grid, re.form = NA
+)
+
+grid$Quadratic <- predict(
+  Q_model, newdata = grid, re.form = NA
+)
+
+grid$Group_specific <- predict(
+  Q_shape_REML, newdata = grid, re.form = NA
+)
+
+# Combine predictions from the three models
+pred_lmm <- rbind(
+  transform(grid, fitted = Linear,
+            model = "Linear"),
+  transform(grid, fitted = Quadratic,
+            model = "Parallel quadratic"),
+  transform(grid, fitted = Group_specific,
+            model = "Group-specific quadratic")
+)
+
+pred_lmm$model <- factor(
+  pred_lmm$model,
+  levels = c("Linear",
+             "Parallel quadratic",
+             "Group-specific quadratic")
+)
+
+# Compare fitted profiles and observed group means
+ggplot(pred_lmm, aes(light, fitted, colour = group)) +
+  geom_line(linewidth = 1.1) +
+  geom_point(data = group_means,
+             aes(light, awave, colour = group),
+             inherit.aes = FALSE, size = 1.6) +
+  facet_wrap(~ model, ncol = 3) +
+  scale_colour_manual(values = group_colours) +
+  scale_x_continuous(breaks = c(5, 7, 9, 11, 13, 15)) +
+  labs(x = "Light intensity (index)",
+       y = "A-wave amplitude",
+       colour = "Group") +
+  theme_minimal(base_size = 12) +
+  theme(legend.position = "bottom")
+```
+
+The three models differ in two important respects:
+
+- Moving from the linear model to the parallel quadratic model allows curvature in the population-level response profiles while retaining constant differences between experimental groups across intensities.
+- Moving from the parallel quadratic model to the group-specific quadratic model allows experimental group differences to vary across intensities.
+
+These comparisons illustrate that selecting a functional form for the response profile and specifying how experimental effects enter that function are distinct modeling decisions.
+
+### 3.6.6 Model diagnostics
+
+As with the conventional ANOVA models, residual diagnostics are used to assess potential violations of model assumptions. Here, we examine residual diagnostic plots for both quadratic models.
+
+```{r}
+#| fig-cap: "Residual-versus-fitted and normal Q–Q plots for the parallel and group-specific quadratic mixed-effects models."
+#| fig-alt: "Four diagnostic plots: residual-versus-fitted and Q-Q plots for two quadratic mixed-effects models."
+#| fig-height: 7
+old_par <- par(mfrow = c(2, 2))
+
+# Parallel quadratic model
+plot(fitted(Q_model), resid(Q_model),
+     xlab = "Fitted values",
+     ylab = "Conditional residuals",
+     main = "Parallel quadratic",
+     pch = 16, col = "grey45")
+abline(h = 0, lty = 2)
+
+qqnorm(resid(Q_model), main = "Parallel quadratic: Q-Q plot")
+qqline(resid(Q_model))
+
+# Group-specific quadratic model
+plot(fitted(Q_shape_REML), resid(Q_shape_REML),
+     xlab = "Fitted values",
+     ylab = "Conditional residuals",
+     main = "Group-specific quadratic",
+     pch = 16, col = "grey45")
+abline(h = 0, lty = 2)
+
+qqnorm(resid(Q_shape_REML),
+       main = "Group-specific quadratic: Q-Q plot")
+qqline(resid(Q_shape_REML))
+
+par(old_par)
+```
+
+The residual-versus-fitted plots help identify systematic patterns, unequal residual variances, and unusual observations, while the normal Q–Q plots help assess departures from normality.
+
+These diagnostics should be interpreted cautiously, particularly given the small number of animals. Including random effects accounts for within-subject dependence through the specified covariance structure but does not guarantee that all remaining dependence has been adequately modeled.
+
+::: callout-note
+## A note on the original SAS analysis
+
+Quadratic mixed-effects models were used in McClinton et al. (2020) and Alashmali et al. (2022), as summarized in Table 1. The original SAS PROC MIXED analysis in McClinton et al. (2020) allowed separate random-effects covariance matrices for each diet × disease group, including random intercepts, linear slopes, and quadratic terms.
+
+The R models presented here use simpler random-effects covariance structures for illustration. Differences in the dataset and model specifications should therefore be considered when comparing these results with the original SAS results reported in the main text.
+:::
+
+### Interpretation and limits
+
+Linear mixed-effects models extend the preceding approaches by explicitly representing the functional relationship between light intensity and a-wave amplitude while accounting for individual variability.
+
+Unlike RM-ANOVA, which evaluates response differences across categorical intensity levels, mixed-effects models with numeric intensity predictors describe these differences through a specified response function. By including appropriate interaction terms, we can also examine how experimental effects vary across the intensity range.
+
+However, these models require the functional form of the response profile to be specified in advance. A quadratic function may capture overall curvature but may not adequately represent more complex nonlinear features, such as local changes in slope or plateaus.
+
+The following section introduces generalized additive models as a more flexible approach to estimating nonlinear response profiles without specifying a polynomial degree in advance.
+
+# Part 4. Generalized Additive Models {#gam}
+
+The mixed-effects models introduced in Section 3.6 represent response profiles using prespecified functional forms, such as linear and quadratic functions. Although these models can accommodate individual variability and group-specific response shapes, their ability to capture nonlinear patterns depends on the chosen functional form.
+
+Generalized additive models (GAMs) provide a more flexible alternative by estimating smooth response functions directly from the observed data, without requiring a particular polynomial form to be specified in advance. Random effects can also be incorporated to account for individual variability and within-subject dependence, extending the modeling framework introduced in Section 3.6.
+
+We begin by estimating a common nonlinear response function, then extend the model to accommodate group-specific response profiles and subject-level random effects. Finally, we examine how experimental effects, including the diet × disease interaction, vary across light intensities.
+
+## 4.1 A common nonlinear response function
+
+We begin by estimating the overall relationship between light intensity and a-wave amplitude without specifying a linear or quadratic functional form. This provides a simple illustration of how a generalized additive model (GAM) represents a nonlinear response profile.
+
+At this stage, we do not distinguish between experimental groups or account for repeated measurements within rats. These features will be incorporated in Section 4.2.
+
+### Estimating a smooth response function
+
+We use the `gam()` function from the `mgcv` package.
+
+```{r}
+#| eval: false
+# Install the package once if needed
+install.packages("mgcv")
+```
+
+```{r}
+library(mgcv)
+
+GAM_basic <- gam(
+  awave ~ s(light, k = 8),
+  data = erg.dat,
+  method = "REML"
+)
+```
+
+In the model formula:
+
+- `s(light)` represents a smooth function of light intensity.
+- `k = 8` specifies the basis dimension used to represent the smooth function, limiting its potential complexity.
+- `method = "REML"` uses restricted maximum likelihood to estimate the smoothing parameter, which controls the balance between model fit and smoothness.
+
+Unlike polynomial regression, the analyst does not need to specify whether the relationship is linear, quadratic, or of a higher polynomial degree.
+
+### Understanding the model output
+
+```{r}
+summary(GAM_basic)
+```
+
+An important quantity in the GAM output is the effective degrees of freedom (EDF), which describes the complexity of the estimated smooth function. An EDF close to 1 generally indicates an approximately linear relationship, while larger values indicate greater flexibility.
+
+The estimated EDF of 4.39 suggests a nonlinear relationship between light intensity and a-wave amplitude.
+
+### Visualizing the estimated response profile
+
+To examine the estimated relationship on the original response scale, we obtain fitted values across the observed intensity range and compare them with the observed overall mean responses from Section 2.1.
+
+```{r}
+#| fig-cap: "Observed overall mean responses and the estimated smooth response function."
+#| fig-alt: "A smooth blue curve rising and then declining slightly across intensities 5 to 15, with observed overall means as black points."
+# Create a fine grid of intensity values
+new_basic <- data.frame(
+  light = seq(5, 15, length.out = 101)
+)
+
+# Obtain fitted response values
+new_basic$fit <- predict(GAM_basic, newdata = new_basic)
+
+# Plot the estimated response profile
+ggplot(new_basic, aes(light, fit)) +
+  geom_line(colour = "#245A81", linewidth = 1.2) +
+  geom_point(data = overall_mean,
+             aes(light, awave),
+             inherit.aes = FALSE,
+             size = 2) +
+  scale_x_continuous(breaks = 5:15) +
+  labs(x = "Light intensity (index)",
+       y = "A-wave amplitude") +
+  theme_minimal(base_size = 12)
+```
+
+Unlike the quadratic response function in Section 3.6, the estimated smooth function can accommodate changes in the rate of increase or decline without imposing a fixed polynomial form.
+
+### Interpretation and limits
+
+This simple GAM illustrates how a nonlinear response profile can be estimated using a smooth function. However, it does not account for experimental group differences or within-subject dependence.
+
+The fitted curve is therefore used for descriptive purposes, rather than statistical inference. We address these limitations by extending the model in the following section.
+
+## 4.2 Group-specific response functions with subject-level random effects
+
+We now extend the preceding GAM in two ways:
+
+- **Group-specific smooth functions**: allow each experimental group to have a different nonlinear response profile.
+- **Subject-level random effects**: account for individual variability and dependence among repeated measurements from the same rat.
+
+These extensions serve purposes similar to those introduced in Section 3.6. The key difference is that the population-level response profiles are now represented by smooth functions rather than quadratic functions.
+
+### Model specification
+
+```{r}
+GAM_group <- gam(
+  awave ~ group +
+    s(light, by = group, k = 8) +
+    s(ratid, bs = "re") +
+    s(ratid, x, bs = "re"),
+  data = erg.dat,
+  method = "REML"
+)
+```
+
+The model consists of four components:
+
+| Model term                    | Purpose                                                         |
+|-------------------------------|-----------------------------------------------------------------|
+| `group`                       | Allows different intercepts across the four experimental groups |
+| `s(light, by = group, k = 8)` | Estimates a separate smooth response function for each group    |
+| `s(ratid, bs = "re")`         | Allows subject-specific random intercepts                       |
+| `s(ratid, x, bs = "re")`      | Allows subject-specific random linear slopes                    |
+
+: Components of the group-specific GAM. {.striped .sm}
+
+The group-specific smooth functions are centered for identifiability. The `group` term is therefore included to accommodate differences in overall response levels between groups.
+
+As in the mixed-effects models in Section 3.6, random intercepts and random slopes allow rats to differ in their response levels and rates of change. Here, the random intercepts and slopes are modeled as independent random effects, providing a simpler covariance structure than the correlated random effects used in the preceding mixed-effects models.
+
+### Understanding the model output
+
+The GAM output contains both parametric coefficients and smooth terms. We display the two parts separately.
+
+```{r}
+GAM_group_summary <- summary(GAM_group)
+```
+
+#### Parametric coefficients
+
+```{r}
+printCoefmat(GAM_group_summary$p.table, digits = 4)
+```
+
+The intercept represents the response level of the reference group (`Cont`) after centering the smooth terms. The remaining coefficients describe differences in these response levels relative to the reference group.
+
+These coefficients alone do not describe how group differences vary across intensity, because each group also has its own smooth response function.
+
+#### Smooth terms
+
+```{r}
+printCoefmat(GAM_group_summary$s.table, digits = 4, has.Pvalue = TRUE)
+```
+
+The estimated effective degrees of freedom for the four group-specific smooths are:
+
+| Cont | Cont-C | Diab | Diab-C |
+|:----:|:------:|:----:|:------:|
+| 5.50 |  5.73  | 4.64 |  3.83  |
+
+: Effective degrees of freedom of the group-specific smooth functions. {.sm}
+
+The EDF values range from approximately 3.8 to 5.7, suggesting nonlinear response profiles with varying degrees of complexity across experimental groups.
+
+Note that the significance tests for the individual group-specific smooths assess whether the corresponding smooth functions differ from zero. They do not directly test whether the response functions differ between groups.
+
+### Interpretation and next steps
+
+The model combines group-specific response levels, nonlinear response functions, and subject-level random effects within a single modeling framework.
+
+Unlike the group-specific quadratic model in Section 3.6, it does not impose a quadratic functional form on the population-level response profiles. However, the estimated coefficients and significance tests alone provide limited information about the shape of these profiles or how experimental group differences vary across intensity.
+
+In the following sections, we therefore focus on two complementary aspects of model interpretation:
+
+- Visualizing the estimated population-level response profiles for each experimental group (Section 4.3).
+- Quantifying experimental effects and their uncertainty across the intensity range (Section 4.4).
+
+## 4.3 Estimated group response profiles
+
+The model fitted in Section 4.2 allows the four experimental groups to differ in both overall response levels and the shape of their nonlinear response profiles. To examine these differences, we obtain population-level fitted response curves and their associated confidence intervals.
+
+### Preparing the prediction dataset
+
+The model was fitted using measurements collected at 11 intensity levels. To visualize the estimated smooth response functions, we create a finer grid of 101 intensity values for each experimental group.
+
+```{r}
+new <- expand.grid(
+  light = seq(5, 15, length.out = 101),
+  group = levels(erg.dat$group)
+)
+
+new$group <- factor(new$group, levels = levels(erg.dat$group))
+new$x <- new$light - 5
+
+new$ratid <- factor(
+  levels(erg.dat$ratid)[1],
+  levels = levels(erg.dat$ratid)
+)
+```
+
+The prediction dataset contains the variables required by the fitted model. An existing rat identifier is included to satisfy the model's variable requirements, but its subject-specific random effects will be excluded from the predictions.
+
+### Estimating population-level response profiles
+
+As in Section 3.6.5, we are interested in the population-level response profiles rather than the fitted profiles of individual rats. We therefore exclude the subject-specific random intercepts and random slopes when obtaining predictions.
+
+```{r}
+re_terms <- c("s(ratid)", "s(ratid,x)")
+
+pp <- predict(
+  GAM_group,
+  newdata = new,
+  exclude = re_terms,
+  se.fit = TRUE,
+  unconditional = TRUE
+)
+```
+
+The `predict()` function returns the estimated response and its standard error at each intensity value for each experimental group. We use these standard errors to calculate approximate pointwise 95% confidence intervals.
+
+```{r}
+new$fit <- pp$fit
+
+new$lower <- pp$fit - 1.96 * pp$se.fit
+new$upper <- pp$fit + 1.96 * pp$se.fit
+```
+
+These intervals represent uncertainty in the estimated population-level mean response, rather than variability in the responses of individual rats.
+
+### Visualizing the estimated group response profiles
+
+The fitted response curves are displayed together with their confidence intervals and the observed group means.
+
+```{r}
+#| fig-cap: "Estimated population-level response profiles with pointwise 95% confidence intervals. Points represent the observed group means at the 11 sampled intensity levels."
+#| fig-alt: "Four smooth group response curves with shaded confidence bands and observed group means as points."
+ggplot(new, aes(light, fit, colour = group, fill = group)) +
+  geom_ribbon(aes(ymin = lower, ymax = upper),
+              alpha = .14, colour = NA) +
+  geom_line(linewidth = 1.1) +
+  geom_point(data = group_means,
+             aes(light, awave, colour = group),
+             inherit.aes = FALSE, size = 1.4) +
+  scale_colour_manual(values = group_colours) +
+  scale_fill_manual(values = group_colours) +
+  labs(x = "Light intensity (index)",
+       y = "A-wave amplitude",
+       colour = "Group", fill = "Group") +
+  theme_minimal(base_size = 12) +
+  theme(legend.position = "bottom")
+```
+
+### Interpretation and limits
+
+The estimated response profiles describe how a-wave amplitude changes across light intensity for each experimental group. Unlike the quadratic mixed-effects models in Section 3.6, the GAM allows these profiles to exhibit more flexible nonlinear patterns without imposing a particular polynomial form.
+
+Although the fitted curves provide a visual representation of experimental group differences, overlapping or non-overlapping confidence intervals for individual group profiles do not constitute a formal test of those differences.
+
+To examine the magnitude, direction, and uncertainty of experimental effects across intensities, we directly estimate contrasts between the fitted response functions in the following section.
+
+## 4.4 Experimental contrasts as functions of intensity
+
+In Section 3.2, we estimated the diet × disease interaction using subject-level mean responses, obtaining a single interaction estimate averaged across the 11 sampled intensities.
+
+Because the GAM fitted in Section 4.2 estimates a separate response function for each experimental group, we can extend the same contrast formulation to examine how experimental effects vary across light intensity.
+
+### Defining the experimental contrasts
+
+Let $f_g(x)$ denote the population-level mean response function for experimental group $g$ at light intensity $x$.
+
+The diet effect within each disease group can be expressed as the difference between two response functions.
+
+Diet effect among non-diabetic rats:
+
+$$D_{\text{Cont}}(x) = f_{\text{Cont-C}}(x) - f_{\text{Cont}}(x)$$
+
+Diet effect among diabetic rats:
+
+$$D_{\text{Diab}}(x) = f_{\text{Diab-C}}(x) - f_{\text{Diab}}(x)$$
+
+Diet × disease interaction:
+
+$$I(x) = D_{\text{Diab}}(x) - D_{\text{Cont}}(x)$$
+
+The interaction is therefore defined in the same way as in Section 3.2, as a difference-in-differences. However, rather than estimating a single value, we now estimate the interaction as a function of intensity.
+
+### Estimating contrasts between response functions
+
+To estimate these contrasts and their standard errors, we use the linear predictor matrix obtained from the fitted GAM.
+
+The argument `type = "lpmatrix"` returns a matrix that expresses model predictions as linear combinations of the estimated model coefficients. This allows us to calculate differences between fitted response functions and account for uncertainty using the covariance matrix of the estimated coefficients.
+
+```{r}
+# Obtain the linear predictor matrix
+X <- predict(
+  GAM_group,
+  newdata = new,
+  type = "lpmatrix",
+  exclude = re_terms
+)
+
+# Separate the prediction matrix by experimental group
+Xg <- setNames(
+  lapply(levels(new$group), function(g) {
+    X[new$group == g, , drop = FALSE]
+  }),
+  levels(new$group)
+)
+
+# Define the diet contrasts within each disease group
+cont_diet <- Xg[["Cont-C"]] - Xg[["Cont"]]
+diab_diet <- Xg[["Diab-C"]] - Xg[["Diab"]]
+
+# Obtain the covariance matrix of estimated coefficients
+V <- vcov(GAM_group, unconditional = TRUE)
+```
+
+The following function calculates the estimated contrast, its standard error, and approximate pointwise 95% confidence intervals across the intensity range.
+
+```{r}
+contrast_df <- function(L, name) {
+  est <- drop(L %*% coef(GAM_group))
+  se <- sqrt(rowSums((L %*% V) * L))
+
+  data.frame(
+    light = sort(unique(new$light)),
+    contrast = name,
+    estimate = est,
+    lower = est - 1.96 * se,
+    upper = est + 1.96 * se
+  )
+}
+
+# Estimate the three experimental contrasts
+curves <- rbind(
+  contrast_df(cont_diet, "Diet: non-diabetic"),
+  contrast_df(diab_diet, "Diet: diabetic"),
+  contrast_df(diab_diet - cont_diet, "Diet × disease")
+)
+```
+
+### Visualizing the estimated contrasts
+
+We visualize the three estimated contrast functions together with their confidence intervals. The horizontal reference line at zero represents no difference between the corresponding experimental conditions.
+
+```{r}
+#| fig-cap: "Estimated diet effects within non-diabetic and diabetic groups and the diet × disease interaction across light intensity, with pointwise 95% confidence intervals."
+#| fig-alt: "Three stacked panels of contrast curves with shaded confidence bands and a dashed zero line."
+#| fig-height: 7
+curves$contrast <- factor(curves$contrast,
+  levels = c("Diet: non-diabetic", "Diet: diabetic", "Diet × disease"))
+
+ggplot(curves, aes(light, estimate)) +
+  geom_hline(yintercept = 0,
+             linetype = 2, colour = "grey50") +
+  geom_ribbon(aes(ymin = lower, ymax = upper),
+              fill = "#D8E5EC") +
+  geom_line(colour = "#245A81", linewidth = 1.05) +
+  facet_wrap(~ contrast, ncol = 1, scales = "free_y") +
+  scale_x_continuous(breaks = 5:15) +
+  labs(x = "Light intensity (index)",
+       y = "Estimated contrast") +
+  theme_minimal(base_size = 12)
+```
+
+Unlike the group response profiles in Section 4.3, these curves directly represent experimental effects, allowing us to examine their direction, magnitude, and uncertainty across intensity.
+
+### Interpreting experimental effects at selected intensities
+
+To illustrate how the estimated effects vary across intensity, we extract the contrast estimates and confidence intervals at three selected intensity levels: 5, 10, and 15.
+
+```{r}
+selected <- subset(curves, light %in% c(5, 10, 15))
+
+knitr::kable(
+  selected[, c("contrast", "light", "estimate", "lower", "upper")],
+  digits = 2,
+  row.names = FALSE,
+  col.names = c("Contrast", "Intensity", "Estimate",
+                "Lower 95%", "Upper 95%"),
+  caption = "Estimated experimental contrasts at selected intensities."
+)
+```
+
+At intensity level 10, carrot supplementation is associated with a higher response among non-diabetic rats (66.37 amplitude units) but a lower response among diabetic rats (−42.89 amplitude units). The resulting interaction estimate is −109.26, with a pointwise 95% confidence interval that excludes zero.
+
+At intensity levels 5 and 15, the estimated interactions are smaller in magnitude, and their confidence intervals include zero.
+
+These results illustrate how the direction, magnitude, and uncertainty of experimental effects can be examined across the response profile.
+
+Note that the confidence intervals are pointwise rather than simultaneous. An interval excluding zero at a particular intensity does not constitute a global test of the entire contrast function.
+
+### From intensity-specific effects to an average interaction
+
+Although the GAM provides intensity-dependent interaction estimates, we can also obtain a single average interaction across the 11 observed intensity levels.
+
+This allows us to directly compare the GAM-based average interaction with the interaction estimated using the mean-response ANOVA in Section 3.2.
+
+```{r}
+# Identify prediction rows corresponding to observed intensities
+observed_rows <- vapply(
+  5:15,
+  function(i) which.min(abs(sort(unique(new$light)) - i)),
+  integer(1)
+)
+
+# Average the interaction contrast across observed intensities
+L_avg <- colMeans(
+  (diab_diet - cont_diet)[observed_rows, , drop = FALSE]
+)
+
+# Calculate the average interaction and its standard error
+avg <- sum(L_avg * coef(GAM_group))
+avg_se <- sqrt(drop(t(L_avg) %*% V %*% L_avg))
+
+round(c(
+  estimate = avg,
+  SE = avg_se,
+  lower_95 = avg - 1.96 * avg_se,
+  upper_95 = avg + 1.96 * avg_se
+), 2)
+```
+
+The average interaction estimates obtained from the two approaches can now be compared.
+
+| Approach            | Estimate | SE    | 95% CI            |
+|---------------------|---------:|------:|-------------------|
+| Mean-response ANOVA | −69.81   | 21.57 | [−114.33, −25.29] |
+| GAM                 | −69.81   | 21.58 | [−112.11, −27.51] |
+
+: Average diet × disease interaction from the two approaches. {.striped .sm}
+
+Both approaches yield the same average interaction estimate for this dataset, although their confidence intervals differ slightly.
+
+The additional information provided by the GAM concerns how this average interaction varies across intensity.
+
+```{r}
+#| fig-cap: "Comparison based on the reported estimates and 95% confidence intervals. Left: the single average interaction from the mean-response ANOVA. Right: GAM interaction estimates at three selected intensities."
+#| fig-alt: "Two panels of point estimates with 95% confidence intervals and a dashed zero line. The ANOVA panel shows one estimate; the GAM panel shows estimates at intensities 5, 10 and 15."
+#| fig-height: 3.6
+compare_int <- data.frame(
+  approach = c("Mean-response ANOVA", rep("GAM", 3)),
+  label = c("Average", "Intensity 5", "Intensity 10", "Intensity 15"),
+  estimate = c(estimate, selected$estimate[selected$contrast == "Diet × disease"]),
+  lower = c(ci[1], selected$lower[selected$contrast == "Diet × disease"]),
+  upper = c(ci[2], selected$upper[selected$contrast == "Diet × disease"])
+)
+compare_int$approach <- factor(compare_int$approach,
+  levels = c("Mean-response ANOVA", "GAM"))
+compare_int$label <- factor(compare_int$label,
+  levels = c("Average", "Intensity 5", "Intensity 10", "Intensity 15"))
+
+ggplot(compare_int, aes(label, estimate)) +
+  geom_hline(yintercept = 0, linetype = 2, colour = "grey50") +
+  geom_pointrange(aes(ymin = lower, ymax = upper), colour = "#245A81") +
+  facet_grid(~ approach, scales = "free_x", space = "free_x") +
+  labs(x = NULL, y = "Diet × disease interaction") +
+  theme_minimal(base_size = 12)
+```
+
+### Interpretation and limits
+
+The mean-response ANOVA addresses whether the average diet effect differs between diabetic and non-diabetic rats. The GAM additionally allows us to examine how this difference varies across intensity, while retaining the ability to estimate an average interaction for comparison with conventional analyses.
+
+Thus, the flexible profile-based approach extends the scope of inference rather than simply replacing the conventional analysis with a different statistical test.
+
+## 4.5 Model diagnostics and limitations
+
+As with the mixed-effects models in Section 3.6, model diagnostics are used to examine the adequacy of the fitted model and identify potential violations of model assumptions. For GAMs, an additional consideration is whether the basis dimension is sufficient to represent the underlying response functions.
+
+The `gam.check()` function reports convergence information and basis dimension checks, and draws four residual diagnostic plots.
+
+### Model convergence and basis dimension
+
+```{r}
+#| fig-show: hide
+set.seed(2026)
+gam.check(GAM_group)
+```
+
+The first part of the output shows that the model converged successfully after six iterations. We next examine whether the specified basis dimension (`k = 8`) provides sufficient flexibility to represent the nonlinear response profiles. In the second part of the output, the four group-specific smooths (`s(light):group...`) each have k' = 7, estimated EDF between 3.83 and 5.73, and a k-index of 0.96 (p-values .20–.26); the k-index is not computed for the random-effect terms (`s(ratid)` and `s(ratid,x)`).
+
+A k-index substantially below 1, particularly when the estimated EDF is close to its upper limit (`k'`), may indicate that the specified basis dimension is insufficient.
+
+In this example, the k-index values are close to 1, and the diagnostic tests provide no clear evidence that a larger basis dimension is needed.
+
+### Residual diagnostics
+
+The diagnostic plots are examined to assess potential departures from the assumed error distribution, unequal residual variances, and systematic patterns that may indicate model misspecification.
+
+```{r}
+#| echo: false
+#| results: hide
+#| fig-cap: "Residual diagnostics for the group-specific GAM with random effects, produced by gam.check()."
+#| fig-alt: "Four diagnostic panels: Q-Q plot, residuals versus linear predictor, histogram of residuals, and response versus fitted values."
+#| fig-height: 7
+set.seed(2026)
+gam.check(GAM_group)
+```
+
+For the current model, the residual-versus-fitted plot suggests some variation in residual spread across fitted values, indicating that the constant residual variance assumption warrants further examination.
+
+### Interpretation and limits
+
+Although the model provides a flexible representation of the nonlinear response profiles, flexibility in the mean response function does not eliminate the need to examine other model assumptions.
+
+In particular, the inclusion of random intercepts and random slopes does not guarantee that all within-subject dependence has been adequately accounted for. More complex residual covariance structures or subject-specific nonlinear response functions may be appropriate in other applications, depending on the research objectives and the information available in the data.
+
+Given the small number of animals in this example, both model diagnostics and statistical inference should be interpreted cautiously.
+
+# Concluding remarks
+
+Overall, the analyses presented in this tutorial illustrate how different representations of the same response data lead to different inferential objectives. The choice of statistical approach should therefore be guided by the scientific question, the structure of the response data, and the underlying model assumptions, rather than by model complexity or statistical significance alone.
+
+# Reproducibility and software versions
+
+The outputs in this document are generated by executing the source code on the provided 28-rat tutorial dataset. The historical SAS results described in the main text are retained as historical context, not treated as exact R replications.
+
+```{r}
+#| echo: false
+pkgs <- c("ggplot2", "ez", "lmerTest", "lme4", "mgcv", "knitr")
+knitr::kable(
+  data.frame(Software = c("R", pkgs),
+             Version = c(paste(R.version$major, R.version$minor, sep = "."),
+                         vapply(pkgs, function(p) as.character(packageVersion(p)),
+                                character(1)))),
+  row.names = FALSE,
+  caption = "Versions used to generate this document."
+)
+```
+
+All R code required to reproduce these results is shown in the code blocks of this document. The tutorial dataset ([`data/11steps Scoptopic.csv`](data/11steps%20Scoptopic.csv)) is distributed with this document in the project repository, with the permission of the original study authors.
+
+**Source study:** McClinton, K. J., Aliani, M., Kuny, S., Sauvé, Y., & Suh, M. (2020). Differential effect of a carotenoid-rich diet on retina function in non-diabetic and diabetic rats. *Nutritional Neuroscience, 23*(11), 838–848. <https://doi.org/10.1080/1028415X.2018.1563664>

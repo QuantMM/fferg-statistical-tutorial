@@ -24,6 +24,8 @@ The tutorial has four parts:
 | File | Description |
 |---|---|
 | `index.html` | The full tutorial: R code, output and explanations. GitHub Pages serves this file. |
+| `index.qmd` | Quarto source of the tutorial. Rendering it reproduces `index.html`. |
+| `custom.scss` | Page styling used when rendering `index.qmd`. |
 | `data/11steps Scoptopic.csv` | Tutorial dataset: scotopic ffERG responses of 28 rats (6, 6, 8 and 8 per group) at 11 light intensities (308 rows). |
 | `CITATION.cff` | Citation information for this repository. |
 | `LICENSE` | MIT License for the R code. |
@@ -54,19 +56,19 @@ The worked examples use `ratid`, `light`, `awave`, `diet` and `disease`. The tut
 2. Install the required packages:
 
    ```r
-   install.packages(c("ggplot2", "knitr", "ez", "lme4", "lmerTest", "mgcv"))
+   install.packages(c("ggplot2", "ez", "lme4", "lmerTest", "mgcv", "knitr"))
    ```
 
 3. Create a project folder, make a subfolder named `data` and save `11steps Scoptopic.csv` there.
-4. Copy the code blocks from the tutorial into your R session in order. Each code block has a copy button.
+4. Copy the code blocks from the tutorial into your R session in order. Each code block has a copy button. Alternatively, open `index.qmd` in RStudio (with the `data` folder alongside it) and click **Render** to reproduce the whole document.
 
-The tutorial was generated with R 4.5.0, ggplot2 3.5.2, ez 4.4.0, lme4 1.1.37, lmerTest 3.1.3, mgcv 1.9.1 and knitr 1.50.
+The tutorial (version 1.1.0) was generated with R 4.6.1, ggplot2 4.0.3, ez 4.5.0, lme4 2.1.0, lmerTest 3.2.1, mgcv 1.9.4 and knitr 1.52, rendered with Quarto 1.9.38.
 
 ## How to cite
 
 If you use this tutorial, please cite both the article and this repository.
 
-> Kim, S., & Suh, M. (2026). *Statistical Modeling of ffERG Response Profiles: An R Tutorial* (Version 1.0.1) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.25704105
+> Kim, S., & Suh, M. (2026). *Statistical Modeling of ffERG Response Profiles: An R Tutorial* (Version 1.1.0) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.25704104
 
 To cite all versions of this repository (always resolving to the latest version), use the concept DOI: https://doi.org/10.5281/zenodo.25704104
 
